@@ -40,14 +40,15 @@ local function is_text(instance: Instance): boolean
 end
 
 -- a layout scale above this one multiplies with it
-local function layout_scale_above(instance: Instance): Instance?
+local function layout_scale_above(instance: Instance, root: Instance): Instance?
 	local node = instance.Parent and instance.Parent.Parent
-	while node do
+	while node and node ~= root.Parent do
 		for _, child in node:GetChildren() do
 			if child:IsA("UIScale") and not ANIMATION_SCALES[child.Name] then
 				return child
 			end
 		end
+		if node:IsA("LayerCollector") then break end
 		node = node.Parent
 	end
 	return nil
@@ -85,15 +86,26 @@ local function lint(root: Instance)
 			if instance.BorderSizePixel > 0 and instance.BackgroundTransparency < 1 then
 				add(instance, "warn", "scaled stroke", `BorderSizePixel {instance.BorderSizePixel} is px, set it to 0 and outline with a ScaledSize UIStroke`)
 			end
+			if (instance:IsA("ImageLabel") or instance:IsA("ImageButton")) and instance.ScaleType == Enum.ScaleType.Tile and has_offset(instance.TileSize) then
+				add(instance, "fail", "scale size", `TileSize {udim2_text(instance.TileSize)} has a px offset, use scale`)
+			end
 			if is_text(instance) then
 				local text = (instance :: any).Text
 				local placeholder = if instance:IsA("TextBox") then (instance :: any).PlaceholderText else ""
 				if not (instance :: any).TextScaled and (text ~= "" or placeholder ~= "") then
 					add(instance, "fail", "scaled text", `TextScaled is off (TextSize {(instance :: any).TextSize}px), turn it on and size the label box instead`)
 				end
+				if (instance :: any).TextStrokeTransparency < 1 and (text ~= "" or placeholder ~= "") then
+					add(instance, "fail", "scaled stroke", "TextStrokeTransparency is fixed 1px, set it to 1 and outline with a ScaledSize UIStroke")
+				end
 			end
-			if instance:IsA("ScrollingFrame") and instance.ScrollBarThickness > 0 then
-				add(instance, "warn", "scale size", `ScrollBarThickness {instance.ScrollBarThickness} is px, use 0`)
+			if instance:IsA("ScrollingFrame") then
+				if has_offset(instance.CanvasSize) then
+					add(instance, "fail", "scale size", `CanvasSize {udim2_text(instance.CanvasSize)} has a px offset, use scale (or AutomaticCanvasSize)`)
+				end
+				if instance.ScrollBarThickness > 0 then
+					add(instance, "warn", "scale size", `ScrollBarThickness {instance.ScrollBarThickness} is px, use 0`)
+				end
 			end
 		elseif instance:IsA("UIPadding") then
 			for _, side in { "PaddingLeft", "PaddingRight", "PaddingTop", "PaddingBottom" } do
@@ -135,7 +147,7 @@ local function lint(root: Instance)
 				add(instance, "fail", "scale size", "UISizeConstraint limits are px, use UIAspectRatioConstraint or ui.adaptive")
 			end
 		elseif instance:IsA("UIScale") and not ANIMATION_SCALES[instance.Name] then
-			local above = layout_scale_above(instance)
+			local above = layout_scale_above(instance, root)
 			if above then
 				add(instance, "warn", "one ui scale", `multiplies with {path_of(above, root)}, keep one layout UIScale per window (ui.adaptive)`)
 			end

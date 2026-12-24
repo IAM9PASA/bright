@@ -6,7 +6,7 @@
 -- local ui = require(Packages.bright)                 default style (theme.luau, brainrot)
 -- local ui = require(Packages.bright).with(ui.styles.glass)   any style, several can live side by side
 -- ui.styles.brainrot | clean | glass | scifi | fantasy | pastel
--- ui.extend(base, { surface = { corner = UDim.new(0.1, 0) } })   make your own style from another one
+-- ui.extend(base, { surface = { glow = false, corner = UDim.new(0.1, 0) } })   derive a style (false clears non-boolean fields)
 --
 -- WINDOWS
 -- ui.window { title, icon, palette, shape = "standard" | "inventory" | "large" | "popup", close, open }
@@ -24,12 +24,14 @@
 --
 -- CONTROLS
 -- ui.button { text, image, palette, amount, disabled, locked }   candy / flat / outline / glow, from the style
---   disabled = grey + no input: the action does not apply right now (maxed, already claimed)
+--   image + text together render an icon + label row
+--   disabled = grey + veil + no input: the action does not apply right now (maxed, already claimed)
 --   locked   = grey but clickable: shakes and skips Activated (can't afford, needs a level). bool or source
 -- ui.close_button {} / ui.icon_button { image, palette }
 -- ui.tab { text, active, palette }           palette when active, grey when not (active = bool or source)
 -- ui.input { PlaceholderText }               inset textbox
--- ui.toggle { on }                           on/off switch, on = bool or vide source (click flips a source)
+-- ui.toggle { on, disabled, changed }        on/off switch with spring slide and full-track click
+-- ui.slider { value, min, max, step, palette, disabled, changed }   scale-only horizontal slider
 -- ui.hud_button { text, image, notify }     square side button with caption. pass your own
 --   UIAspectRatioConstraint (ui.square(ratio)) to change the shape, it replaces the default square
 -- ui.hud_column { side = "left", cell = 0.28, gap = 0.03 }   screen-edge column the hud buttons stack in
@@ -121,16 +123,29 @@ export type GuiProps = {
 
 export type WindowProps = GuiProps & {
 	title: Maybe<string>?,
-	icon: string?,
-	palette: string?,
+	icon: Maybe<string>?,
+	palette: Maybe<string>?,
 	shape: ("standard" | "inventory" | "large" | "popup")?,
 	close: (boolean | () -> ())?,
 	open: Source<boolean>?,
 }
 
+export type HeaderProps = GuiProps & {
+	title: Maybe<string>?,
+	icon: Maybe<string>?,
+	palette: string?,
+	close: (boolean | () -> ())?,
+	studs: UDim2?,
+}
+
+export type CardProps = GuiProps & {
+	tile: boolean?,
+	selected: Maybe<boolean>?,
+}
+
 export type ButtonProps = GuiProps & {
 	text: Maybe<string>?,
-	image: string?,
+	image: Maybe<string>?,
 	palette: Maybe<string>?,
 	amount: Maybe<string>?,
 	disabled: Maybe<boolean>?,
@@ -139,14 +154,58 @@ export type ButtonProps = GuiProps & {
 	Activated: (() -> ())?,
 }
 
-export type TextProps = GuiProps & {
-	Text: Maybe<string>?,
-	style: ("dim" | "cash" | "legendary" | "epic" | "rare" | "common" | "gems" | "item" | "rainbow")?,
-	align: ("left" | "center" | "right")?,
-	stroke: Color3?,
+export type TabProps = ButtonProps & {
+	active: Maybe<boolean>?,
 }
 
-export type TitleProps = TextProps & { color: Color3? }
+export type InputProps = GuiProps & {
+	Text: Maybe<string>?,
+	PlaceholderText: Maybe<string>?,
+	ClearTextOnFocus: boolean?,
+}
+
+export type ToggleProps = GuiProps & {
+	on: Maybe<boolean>?,
+	disabled: Maybe<boolean>?,
+	changed: ((boolean) -> ())?,
+}
+
+export type SliderProps = GuiProps & {
+	value: Maybe<number>?,
+	min: number?,
+	max: number?,
+	step: number?,
+	palette: Maybe<string>?,
+	disabled: Maybe<boolean>?,
+	changed: ((number) -> ())?,
+}
+
+export type HitProps = GuiProps & {
+	hover: boolean?,
+	Activated: (() -> ())?,
+}
+
+export type HudButtonProps = GuiProps & {
+	text: Maybe<string>?,
+	image: Maybe<string>?,
+	notify: Maybe<boolean>?,
+	Activated: (() -> ())?,
+}
+
+export type HudColumnProps = GuiProps & {
+	side: ("left" | "right")?,
+	cell: number?,
+	gap: number?,
+}
+
+export type TextProps = GuiProps & {
+	Text: Maybe<string>?,
+	style: ("dim" | "cash" | "legendary" | "epic" | "rare" | "common" | "gems" | "item" | "rainbow" | string)?,
+	align: ("left" | "center" | "right")?,
+	stroke: Maybe<Color3>?,
+}
+
+export type TitleProps = TextProps & { color: Maybe<Color3>? }
 
 export type ItemCardProps = GuiProps & {
 	name: Maybe<string>?,
@@ -158,12 +217,42 @@ export type ItemCardProps = GuiProps & {
 	Activated: (() -> ())?,
 }
 
+export type ProgressProps = GuiProps & {
+	value: Maybe<number>?,
+	text: Maybe<string>?,
+}
+
+export type HexProps = GuiProps & {
+	color: Maybe<Color3>?,
+	transparency: Maybe<number>?,
+	gradient: { Color3 }?,
+}
+
+export type ListLayoutProps = {
+	direction: ("row" | "column")?,
+	gap: (number | UDim)?,
+	align: ("start" | "center" | "end")?,
+	cross: ("start" | "center" | "end")?,
+	fill: boolean?,
+}
+
+export type ListProps = GuiProps & {
+	gap: (number | UDim)?,
+	align: ("start" | "center" | "end")?,
+	cross: ("start" | "center" | "end")?,
+	fill: boolean?,
+}
+
 export type ScrollGridProps = GuiProps & {
 	columns: number?,
 	ratio: number?,
 	gap_x: number?,
 	gap_y: number?,
 	cell: number?,
+}
+
+export type ScrollListProps = GuiProps & {
+	gap: number?,
 }
 
 export type PresenceProps = GuiProps & {
@@ -200,6 +289,10 @@ local function take(props, key)
 	local value = props[key]
 	props[key] = nil
 	return value
+end
+
+local function copy_props(props)
+	return if props then table.clone(props) else {}
 end
 
 local function to_udim(gap)
@@ -386,11 +479,13 @@ local function build(theme)
 	end
 
 	function ui.box(props)
+		props = copy_props(props)
 		defaults(props, { BackgroundTransparency = 1, BorderSizePixel = 0 })
 		return create "Frame" (props)
 	end
 
 	function ui.icon(props)
+		props = copy_props(props)
 		defaults(props, { BackgroundTransparency = 1, BorderSizePixel = 0 })
 		table.insert(props, ui.square())
 		return create "ImageLabel" (props)
@@ -426,6 +521,8 @@ local function build(theme)
 	function ui.text(props: TextProps | string)
 		if type(props) == "string" then
 			props = { Text = props }
+		else
+			props = copy_props(props)
 		end
 
 		local name = take(props, "style")
@@ -451,6 +548,7 @@ local function build(theme)
 
 	-- title font. styles with a drop edge put a dark copy a little lower
 	function ui.title(props: TitleProps)
+		props = copy_props(props)
 		local text = cased(take(props, "Text"))
 		local align = take(props, "align") or "left"
 		local outline = take(props, "stroke") or theme.color.outline
@@ -500,6 +598,7 @@ local function build(theme)
 
 	-- rolls instead of jumping: a NumberValue tweens to each new value (quart out) and the label follows
 	function ui.counter(props: CounterProps)
+		props = copy_props(props)
 		local value = take(props, "value")
 		local format = take(props, "format") or thousands
 		local time = take(props, "time") or 0.6
@@ -511,14 +610,34 @@ local function build(theme)
 		local label = ui.text(props)
 		shown.Parent = label
 
-		shown:GetPropertyChangedSignal("Value"):Connect(function()
+		local active_tween: Tween? = nil
+		local cleaned = false
+		local change_conn = shown:GetPropertyChangedSignal("Value"):Connect(function()
 			label.Text = cased(format(shown.Value)) :: any
 		end)
+		local function cleanup()
+			if cleaned then return end
+			cleaned = true
+			if active_tween then
+				active_tween:Cancel()
+				active_tween = nil
+			end
+			change_conn:Disconnect()
+		end
+		label.Destroying:Connect(cleanup)
+		pcall(vide.cleanup, cleanup)
+
 		local tween_info = TweenInfo.new(time, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
 		vide.effect(function()
 			local target = value()
+			if cleaned then return end
 			if target ~= shown.Value then
-				TweenService:Create(shown, tween_info, { Value = target }):Play()
+				if active_tween then
+					active_tween:Cancel()
+				end
+				local tween = TweenService:Create(shown, tween_info, { Value = target })
+				active_tween = tween
+				tween:Play()
 			end
 		end)
 		return label
@@ -551,7 +670,7 @@ local function build(theme)
 
 	-- hover grows, press squashes (and pushes a candy face into its rim).
 	-- target = what scales, nil = the button's parent at event time (ui.hit)
-	local function bind_press(button: GuiButton, target: GuiObject?, face: GuiObject?, label: GuiObject?)
+	local function bind_press(button: GuiButton, target: GuiObject?, face: GuiObject?, label: GuiObject?, can_interact: (() -> boolean)?)
 		local function scale_to(value)
 			local frame = target or button.Parent :: GuiObject
 			TweenService:Create(scale_of(frame, PRESS_SCALE), fast_tween, { Scale = value }):Play()
@@ -565,16 +684,25 @@ local function build(theme)
 			end
 		end
 
-		button.MouseEnter:Connect(function() scale_to(1.05) end)
+		button.MouseEnter:Connect(function()
+			if can_interact and not can_interact() then return end
+			scale_to(1.05)
+		end)
 		button.MouseLeave:Connect(function()
 			scale_to(1)
 			push(false)
 		end)
 		button.MouseButton1Down:Connect(function()
+			if can_interact and not can_interact() then return end
 			scale_to(0.95)
 			push(true)
 		end)
 		button.MouseButton1Up:Connect(function()
+			if can_interact and not can_interact() then
+				scale_to(1)
+				push(false)
+				return
+			end
 			scale_to(1.05)
 			push(false)
 		end)
@@ -586,7 +714,7 @@ local function build(theme)
 		end)
 	end
 
-	-- gamepad / keyboard focus ring. roblox clones SelectionImageObject over the selected button
+	-- gamepad / keyboard focus rings. roblox clones SelectionImageObject over the selected button
 	local selection_ring = create "Frame" {
 		Name = "selection_ring",
 		BackgroundTransparency = 1,
@@ -594,10 +722,18 @@ local function build(theme)
 		corner(theme.button.corner),
 		stroke(theme.color.selected, 0.06),
 	}
+	local card_selection_ring = create "Frame" {
+		Name = "selection_ring",
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(1, 1),
+		corner(if theme.card.corner.Scale > 0 then theme.card.corner else UDim.new(0.015, 0)),
+		stroke(theme.color.selected, 0.06),
+	}
 
 	-- WINDOWS -------------------------
 
 	function ui.card(props)
+		props = copy_props(props)
 		local tile = take(props, "tile")
 		local selected = take(props, "selected")
 		defaults(props, {
@@ -621,6 +757,7 @@ local function build(theme)
 	end
 
 	function ui.panel(props)
+		props = copy_props(props)
 		defaults(props, {
 			BackgroundColor3 = theme.surface.color,
 			BackgroundTransparency = theme.surface.transparency,
@@ -639,6 +776,7 @@ local function build(theme)
 	-- one api, four looks: candy (rim + glossy face), flat (one fill), outline (see-through + edge),
 	-- glow (flat + halo). palette and disabled can be vide sources
 	function ui.button(props: ButtonProps)
+		props = copy_props(props)
 		local text = cased(take(props, "text"))
 		local amount = take(props, "amount")
 		local disabled = take(props, "disabled")
@@ -720,7 +858,32 @@ local function build(theme)
 		end
 
 		local label
-		if image then
+		if image ~= nil and text ~= nil and text ~= "" then
+			label = create "Frame" {
+				Name = "Content",
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ZIndex = 2,
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, if face then 0.467 else 0.5),
+				Size = UDim2.fromScale(0.88, if face then 0.64 else 0.56),
+				ui.list_layout { direction = "row", gap = 0.05, align = "center", cross = "center" },
+				ui.icon { Name = "Icon", Image = image, LayoutOrder = 1, ZIndex = 2, Size = UDim2.fromScale(0.28, 0.95) },
+				create "TextLabel" {
+					Name = "Title",
+					Text = text,
+					LayoutOrder = 2,
+					ZIndex = 2,
+					BackgroundTransparency = 1,
+					TextScaled = true,
+					FontFace = theme.font.title,
+					TextColor3 = paint(label_color),
+					TextXAlignment = Enum.TextXAlignment.Left,
+					Size = UDim2.fromScale(0.65, 0.92),
+					if theme.button.outline then stroke(paint(function(p) return p.text end), theme.stroke.title, 0, true) else nil,
+				},
+			}
+		elseif image ~= nil then
 			label = ui.icon(defaults(center(UDim2.fromScale(0.7, 0.7), if face then 0.467 else 0.5), { Name = "Icon", Image = image, ZIndex = 2 }))
 		else
 			label = create "TextLabel" {
@@ -751,19 +914,36 @@ local function build(theme)
 			})
 		end
 
+		if disabled ~= nil then
+			table.insert(props, create "Frame" {
+				Name = "Veil",
+				Visible = pick(disabled, true, false),
+				BackgroundColor3 = Color3.new(0, 0, 0),
+				BackgroundTransparency = 1 - (if theme.disabled and theme.disabled.veil then theme.disabled.veil else 0.45),
+				BorderSizePixel = 0,
+				ZIndex = 4,
+				Size = UDim2.fromScale(1, 1),
+				corner(theme.button.corner),
+			})
+		end
+
+		local can_interact = if disabled ~= nil or locked ~= nil then function()
+			return not read(disabled) and not read(locked)
+		end else nil
 		button = create "TextButton" (props)
-		bind_press(button, button, face, if face then label else nil)
+		bind_press(button, button, face, if face then label else nil, can_interact)
 		return button
 	end
 
 	function ui.close_button(props)
-		props = props or {}
+		props = copy_props(props)
 		defaults(props, { Name = "Close", text = "X", palette = theme.header.close, studs = theme.studs.square })
 		table.insert(props, ui.square())
 		return ui.button(props)
 	end
 
 	function ui.icon_button(props)
+		props = copy_props(props)
 		defaults(props, { palette = theme.accent, studs = theme.studs.square, Size = UDim2.fromScale(1, 1) })
 		table.insert(props, ui.square())
 		return ui.button(props)
@@ -771,6 +951,7 @@ local function build(theme)
 
 	-- active tab keeps its palette, the others go grey. active can be a bool or a vide source
 	function ui.tab(props)
+		props = copy_props(props)
 		local active = take(props, "active")
 		local palette = take(props, "palette") or theme.accent
 		props.palette = pick(active, palette, "grey")
@@ -778,6 +959,7 @@ local function build(theme)
 	end
 
 	function ui.input(props)
+		props = copy_props(props)
 		defaults(props, {
 			BackgroundColor3 = theme.surface.tile_color,
 			BackgroundTransparency = math.max(theme.surface.tile_transparency - 0.1, 0),
@@ -804,9 +986,31 @@ local function build(theme)
 	end
 
 	-- track with a knob that slides right and turns green when on
-	function ui.toggle(props)
+	function ui.toggle(props: ToggleProps)
+		props = copy_props(props)
 		local on = take(props, "on")
+		local disabled = take(props, "disabled")
+		local changed = take(props, "changed")
 		local is_on = function() return read(on) end
+
+		local function flip()
+			if read(disabled) then return end
+			local next_val = not is_on()
+			if type(on) == "function" then
+				on(next_val)
+			end
+			if changed then
+				changed(next_val)
+			end
+		end
+
+		local slide
+		if type(on) == "function" then
+			local ok, s = pcall(vide.spring, function() return if is_on() then 1 else 0 end, 0.18, 0.85)
+			slide = if ok then s else function() return if is_on() then 1 else 0 end
+		else
+			slide = function() return if is_on() then 1 else 0 end
+		end
 
 		defaults(props, {
 			Size = UDim2.fromScale(0.3, 0.12),
@@ -816,24 +1020,163 @@ local function build(theme)
 		})
 		table.insert(props, corner(theme.button.corner))
 		table.insert(props, stroke(theme.surface.stroke, 0.08, theme.surface.stroke_transparency))
+		table.insert(props, create "ImageButton" {
+			Name = "TrackHit",
+			BackgroundTransparency = 1,
+			ImageTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1.1),
+			ZIndex = 0,
+			Interactable = if disabled == nil then true else pick(disabled, false, true),
+			SelectionImageObject = selection_ring,
+			Activated = flip,
+		})
 		table.insert(props, ui.button {
 			Name = "Bool",
 			text = function() return if is_on() then "ON" else "OFF" end,
 			palette = function() return if is_on() then "green" else "red" end,
 			studs = theme.studs.square,
-			AnchorPoint = function() return Vector2.new(if is_on() then 1 else 0, 0.5) end,
-			Position = function() return UDim2.fromScale(if is_on() then 1 else 0, 0.5) end,
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = function() return UDim2.fromScale(0.45 * slide(), 0.5) end,
 			Size = UDim2.fromScale(0.55, 1.1),
-			Activated = function()
-				if type(on) == "function" then on(not on()) end
-			end,
+			disabled = disabled,
+			Activated = flip,
 		})
 		return create "Frame" (props)
 	end
 
+	-- continuous or stepped horizontal slider (value = number or vide source)
+	function ui.slider(props: SliderProps)
+		props = copy_props(props)
+		local value = take(props, "value")
+		local min = take(props, "min") or 0
+		local max = take(props, "max") or 1
+		local step = take(props, "step")
+		local palette = take(props, "palette")
+		local disabled = take(props, "disabled")
+		local changed = take(props, "changed")
+
+		local internal = vide.source(if value == nil then 0.5 elseif type(value) == "number" then value else read(value))
+		local function get_value(): number
+			local raw = if type(value) == "function" then value() else internal()
+			return if type(raw) == "number" then raw else min
+		end
+		local function ratio(): number
+			return math.clamp((get_value() - min) / math.max(max - min, 1e-6), 0, 1)
+		end
+		local function set_value(next_val: number)
+			local clamped = math.clamp(next_val, min, max)
+			if step and step > 0 then
+				clamped = math.clamp(min + math.round((clamped - min) / step) * step, min, max)
+			end
+			if type(value) == "function" then
+				value(clamped)
+			else
+				internal(clamped)
+			end
+			if changed then
+				changed(clamped)
+			end
+		end
+
+		local fill_colors = if palette ~= nil
+			then from_palette(palette, function(p) return sequence(p.face) end)
+			else sequence(theme.text_gradient.cash.colors)
+
+		defaults(props, {
+			Size = UDim2.fromScale(0.5, 0.06),
+			BackgroundColor3 = theme.surface.tile_color,
+			BackgroundTransparency = math.min(theme.surface.tile_transparency, 0.5),
+			BorderSizePixel = 0,
+		})
+		table.insert(props, corner(theme.progress.corner))
+		table.insert(props, stroke(theme.surface.stroke, 0.1, theme.surface.stroke_transparency))
+		table.insert(props, create "CanvasGroup" {
+			Name = "Fill",
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Size = UDim2.fromScale(1, 1),
+			corner(theme.progress.corner),
+			create "Frame" {
+				Name = "Bar",
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				Size = function() return UDim2.fromScale(ratio(), 1) end,
+				corner(theme.progress.corner),
+				create "UIGradient" { Color = fill_colors, Rotation = 90 },
+			},
+		})
+		table.insert(props, ui.button {
+			Name = "Knob",
+			text = "",
+			palette = palette or theme.accent,
+			disabled = disabled,
+			studs = theme.studs.square,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = function() return UDim2.fromScale(ratio(), 0.5) end,
+			Size = UDim2.fromScale(0.14, 1.5),
+			ZIndex = 3,
+			ui.square(),
+		})
+		local hit = create "ImageButton" {
+			Name = "Hit",
+			BackgroundTransparency = 1,
+			ImageTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1, 1.5),
+			ZIndex = 4,
+			Interactable = if disabled == nil then true else pick(disabled, false, true),
+			SelectionImageObject = selection_ring,
+		}
+		table.insert(props, hit)
+		local track = create "Frame" (props)
+
+		local dragging = false
+		local function update_from_x(x: number)
+			local width = track.AbsoluteSize.X
+			if width <= 0 then return end
+			local alpha = math.clamp((x - track.AbsolutePosition.X) / width, 0, 1)
+			set_value(min + alpha * (max - min))
+		end
+
+		local began_conn = hit.InputBegan:Connect(function(input)
+			if read(disabled) then return end
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = true
+				update_from_x(input.Position.X)
+			end
+		end)
+		local changed_conn = UserInputService.InputChanged:Connect(function(input)
+			if not dragging then return end
+			if read(disabled) then
+				dragging = false
+				return
+			end
+			if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+				update_from_x(input.Position.X)
+			end
+		end)
+		local ended_conn = UserInputService.InputEnded:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+				dragging = false
+			end
+		end)
+		local function cleanup()
+			dragging = false
+			began_conn:Disconnect()
+			changed_conn:Disconnect()
+			ended_conn:Disconnect()
+		end
+		track.Destroying:Connect(cleanup)
+		pcall(vide.cleanup, cleanup)
+		return track
+	end
+
 	-- invisible full-size button. hover = true pops the parent
 	function ui.hit(props)
-		props = props or {}
+		props = copy_props(props)
 		local hover = take(props, "hover")
 		defaults(props, {
 			Name = "button",
@@ -852,6 +1195,7 @@ local function build(theme)
 
 	-- square side button with an icon and a caption
 	function ui.hud_button(props)
+		props = copy_props(props)
 		local text = take(props, "text")
 		local image = take(props, "image")
 		local notify = take(props, "notify")
@@ -863,7 +1207,7 @@ local function build(theme)
 			BorderSizePixel = 0,
 			AutoButtonColor = false,
 			Text = "",
-			SelectionImageObject = selection_ring,
+			SelectionImageObject = card_selection_ring,
 		})
 		if theme.surface.gradient then
 			table.insert(props, ui.gradient(theme.surface.gradient))
@@ -913,6 +1257,7 @@ local function build(theme)
 	-- left (or right) screen edge, centered vertically. each button child gets an even share of the
 	-- height (cell) and stacks by LayoutOrder, so side buttons line up on every screen
 	function ui.hud_column(props)
+		props = copy_props(props)
 		local side = take(props, "side") or "left"
 		local cell = take(props, "cell") or 0.28
 		local gap = take(props, "gap") or 0.03
@@ -949,6 +1294,7 @@ local function build(theme)
 	-- the top of every window, three kinds from the style:
 	-- bar = colored (studded) bar across the top, plain = icon + title + divider, banner = ribbon in the middle
 	function ui.header(props)
+		props = copy_props(props)
 		local title = take(props, "title")
 		local icon = take(props, "icon")
 		local palette = get_palette(take(props, "palette"))
@@ -1060,6 +1406,7 @@ local function build(theme)
 	-- CanvasGroup only while moving, then sit in a plain frame so idle animations don't re-render the
 	-- canvas texture every frame. closed = invisible = no input, no cost
 	function ui.presence(props: PresenceProps)
+		props = copy_props(props)
 		local open = take(props, "open")
 		local scale_from = take(props, "scale_from") or 0.9
 		local fade = take(props, "fade")
@@ -1077,14 +1424,31 @@ local function build(theme)
 			end
 		end
 
-		local content = create "Frame" { Name = "Content", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), children }
+		-- 1 / 1.6 == 0.625 exact in float32; overscan keeps adaptive scale, strokes, glow, and brackets unclipped while fading
+		local BLEED = 1.6
+		local content = create "Frame" {
+			Name = "Content",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(1 / BLEED, 1 / BLEED),
+			children,
+		}
 		local canvas = create "CanvasGroup" {
 			Name = "Fade",
 			BackgroundTransparency = 1,
-			Size = UDim2.fromScale(1, 1),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(BLEED, BLEED),
 			GroupTransparency = function() return 1 - math.clamp(progress(), 0, 1) end,
 		}
-		local still = create "Frame" { Name = "Still", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1) }
+		local still = create "Frame" {
+			Name = "Still",
+			BackgroundTransparency = 1,
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(BLEED, BLEED),
+		}
 
 		vide.effect(function()
 			local settled = open() and math.abs(progress() - 1) < 0.003
@@ -1120,6 +1484,7 @@ local function build(theme)
 
 	-- shape picks the reference window proportions, the window keeps them on every screen
 	function ui.window(props: WindowProps)
+		props = copy_props(props)
 		local open = take(props, "open")
 		if open ~= nil then
 			-- the presence takes the window's place and box, the window fills it
@@ -1151,6 +1516,7 @@ local function build(theme)
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
 			Size = UDim2.fromScale(0.6, 0.7),
+			SelectionGroup = true,
 		})
 		if theme.surface.gradient then
 			table.insert(props, ui.gradient(theme.surface.gradient))
@@ -1189,7 +1555,7 @@ local function build(theme)
 	-- CONTENT -------------------------
 
 	function ui.sunburst(props)
-		props = props or {}
+		props = copy_props(props)
 		defaults(props, {
 			Name = "Sunburst",
 			Image = theme.asset.sunburst,
@@ -1207,6 +1573,7 @@ local function build(theme)
 
 	-- a grid cell: icon, name colored by rarity, value top right. rays behind it, or a rarity stripe
 	function ui.item_card(props: ItemCardProps)
+		props = copy_props(props)
 		local name = take(props, "name")
 		local image = take(props, "image")
 		local value = take(props, "value")
@@ -1220,7 +1587,7 @@ local function build(theme)
 			BorderSizePixel = 0,
 			AutoButtonColor = false,
 			Text = "",
-			SelectionImageObject = selection_ring,
+			SelectionImageObject = card_selection_ring,
 		})
 		table.insert(props, corner(theme.card.corner))
 		table.insert(props, create "UIStroke" {
@@ -1296,6 +1663,7 @@ local function build(theme)
 
 	-- value: number 0-1 or a vide source of one
 	function ui.progress(props)
+		props = copy_props(props)
 		local value = take(props, "value") or 0
 		local text = take(props, "text")
 		local fill = theme.text_gradient.cash
@@ -1344,6 +1712,7 @@ local function build(theme)
 	-- exactly a hex. a style can set theme.asset.hex (white hex image) to get one image with a gradient
 	-- instead. color = Color3 or source
 	function ui.hex(props)
+		props = copy_props(props)
 		local color = take(props, "color") or theme.surface.color
 		local transparency = take(props, "transparency") or 0
 		local gradient = take(props, "gradient")
@@ -1390,7 +1759,7 @@ local function build(theme)
 	-- candy bevel as hexes: dark border, base rim peeking out below, raised face on top.
 	-- the three colors are worked out once per palette change, not once per band
 	function ui.hex_stack(palette, props)
-		props = props or {}
+		props = copy_props(props)
 		local colors = map(palette, function(name)
 			local p = get_palette(name)
 			return { border = p.stroke, rim = p.base, face = p.face[1]:Lerp(p.face[2], 0.55) }
@@ -1426,6 +1795,7 @@ local function build(theme)
 	-- axial coordinates (q, r), pointy-top. the box keeps the aspect of the whole grid, cells sit at
 	-- `gap` of their slot so the borders don't touch. cell(q, r) returns an instance sized 1 x 1
 	function ui.hex_grid(props: HexGridProps)
+		props = copy_props(props)
 		local radius = take(props, "radius") or 2
 		local cell = take(props, "cell")
 		local gap = take(props, "gap") or 0.94
@@ -1456,6 +1826,7 @@ local function build(theme)
 	-- LAYOUT -------------------------
 
 	function ui.list_layout(props)
+		props = copy_props(props)
 		local is_row = props.direction ~= "column"
 		local align = alignments[props.align or "start"]
 		local cross = alignments[props.cross or "start"]
@@ -1472,6 +1843,7 @@ local function build(theme)
 	end
 
 	local function list(props, direction)
+		props = copy_props(props)
 		table.insert(props, ui.list_layout {
 			direction = direction,
 			gap = take(props, "gap"),
@@ -1518,17 +1890,35 @@ local function build(theme)
 	-- children that come and go at runtime, recompute the padding scale from the canvas so the gap
 	-- stays `share` of the width (still scale, never px)
 	local function keep_gap(frame: ScrollingFrame, layout: UIGridStyleLayout, share_x: number, share_y: number)
+		frame:SetAttribute("bright_keep_gap_x", share_x)
+		frame:SetAttribute("bright_keep_gap_y", share_y)
+		local depth = 0
 		local function update()
+			if depth >= 6 then return end
 			local canvas = frame.AbsoluteCanvasSize
-			if not canvas or canvas.Y <= 0 then return end
-			local y = share_y * frame.AbsoluteWindowSize.X / canvas.Y
+			local win = frame.AbsoluteWindowSize
+			if not canvas or canvas.Y <= 0 or not win or win.X <= 0 then return end
+			local y = share_y * win.X / canvas.Y
+			depth += 1
 			if layout:IsA("UIListLayout") then
-				layout.Padding = UDim.new(y, 0)
+				if math.abs(layout.Padding.Scale - y) >= 1e-4 or layout.Padding.Offset ~= 0 then
+					layout.Padding = UDim.new(y, 0)
+				end
 			elseif layout:IsA("UIGridLayout") then
-				layout.CellPadding = UDim2.fromScale(share_x, y)
+				if math.abs(layout.CellPadding.Y.Scale - y) >= 1e-4 or math.abs(layout.CellPadding.X.Scale - share_x) >= 1e-4 or layout.CellPadding.Y.Offset ~= 0 or layout.CellPadding.X.Offset ~= 0 then
+					layout.CellPadding = UDim2.fromScale(share_x, y)
+				end
 			end
+			depth -= 1
 		end
-		frame:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(update)
+		local canvas_conn = frame:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(update)
+		local window_conn = frame:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(update)
+		local function cleanup()
+			canvas_conn:Disconnect()
+			window_conn:Disconnect()
+		end
+		frame.Destroying:Connect(cleanup)
+		pcall(vide.cleanup, cleanup)
 		update()
 	end
 
@@ -1559,6 +1949,7 @@ local function build(theme)
 	-- inside a scrolling frame scale follows the canvas, and an automatic canvas grows with its content,
 	-- so cells are sized from the width only. ratio = cell width / height
 	function ui.scroll_grid(props: ScrollGridProps)
+		props = copy_props(props)
 		local columns = take(props, "columns") or 4
 		local ratio = take(props, "ratio") or 1
 		local gap_x = take(props, "gap_x") or 0.027
@@ -1590,6 +1981,7 @@ local function build(theme)
 	-- vertical list of cards. gap = share of the list width between cards, the same at any item count.
 	-- static children are reordered 2, 4, 6... (same order) with a spacer between each pair
 	function ui.scroll_list(props)
+		props = copy_props(props)
 		-- 0.04 of the width is over twice a card outline at the usual 4-6:1 row shapes, so outlines
 		-- of neighbours never touch (theme.stroke.card is a share of the card's short side)
 		local gap = take(props, "gap") or 0.04
@@ -1637,7 +2029,12 @@ local function build(theme)
 			return "console"
 		end
 		if UserInputService.TouchEnabled then
-			return if math.min(viewport.X, viewport.Y) < 500 then "phone" else "tablet"
+			if math.min(viewport.X, viewport.Y) < 500 then
+				return "phone"
+			end
+			if not UserInputService.MouseEnabled or UserInputService:GetLastInputType() == Enum.UserInputType.Touch then
+				return "tablet"
+			end
 		end
 		return "desktop"
 	end
@@ -1651,11 +2048,34 @@ local function build(theme)
 			local device = ui.device()
 			scale.Scale = picks[device] or theme.adaptive[device] or 1
 		end
-		update()
-		local camera = workspace.CurrentCamera
-		if camera then
-			camera:GetPropertyChangedSignal("ViewportSize"):Connect(update)
+
+		local viewport_conn: RBXScriptConnection? = nil
+		local function bind_camera()
+			if viewport_conn then
+				viewport_conn:Disconnect()
+				viewport_conn = nil
+			end
+			local camera = workspace.CurrentCamera
+			if camera then
+				viewport_conn = camera:GetPropertyChangedSignal("ViewportSize"):Connect(update)
+			end
+			update()
 		end
+
+		local camera_conn = workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(bind_camera)
+		local input_conn = UserInputService.LastInputTypeChanged:Connect(update)
+		local function cleanup()
+			if viewport_conn then
+				viewport_conn:Disconnect()
+				viewport_conn = nil
+			end
+			camera_conn:Disconnect()
+			input_conn:Disconnect()
+		end
+		scale.Destroying:Connect(cleanup)
+		pcall(vide.cleanup, cleanup)
+
+		bind_camera()
 		return scale
 	end
 

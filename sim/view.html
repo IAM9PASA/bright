@@ -647,6 +647,10 @@ function draw_scrolling(node, el, w, h, chain, path, screen) {
 	// scale inside a scrolling frame is relative to the canvas, which is never smaller than the window.
 	// an automatic axis grows the canvas to fit the content, which can grow scaled children again,
 	// so lay out until it settles (roblox does the same over several frames)
+	const keep_y = node.a && node.a.bright_keep_gap_y;
+	const keep_x = node.a && node.a.bright_keep_gap_x;
+	const layout_list = child_of(node, "UIListLayout");
+	const layout_grid = child_of(node, "UIGridLayout");
 	const records_before = records.length, texts_before = text_records.length;
 	const pass = (win_w, grow_w, grow_h) => {
 		canvas_el.replaceChildren();
@@ -654,6 +658,11 @@ function draw_scrolling(node, el, w, h, chain, path, screen) {
 		text_records.length = texts_before;
 		const [cs_w, cs_h] = udim2(prop(node, "CanvasSize"), win_w, h);
 		const base_w = Math.max(cs_w, win_w, grow_w), base_h = Math.max(cs_h, h, grow_h);
+		if (typeof keep_y === "number" && base_h > 0) {
+			const y_scale = (keep_y * win_w) / base_h;
+			if (layout_list) layout_list.p.Padding = { t: "U", s: y_scale, o: 0 };
+			if (layout_grid) layout_grid.p.CellPadding = { t: "U2", xs: typeof keep_x === "number" ? keep_x : 0, xo: 0, ys: y_scale, yo: 0 };
+		}
 		const reach = layout_children(node, canvas_el, base_w, base_h, chain, path, screen);
 		const canvas_w = /X/.test(auto) ? Math.max(cs_w, win_w, reach.reach_x) : base_w;
 		const canvas_h = /Y/.test(auto) ? Math.max(cs_h, h, reach.reach_y) : base_h;

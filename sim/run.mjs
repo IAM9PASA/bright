@@ -44,7 +44,7 @@ const option = (name, fallback) => {
 	const i = args.indexOf(`--${name}`);
 	return i >= 0 && args[i + 1] && !args[i + 1].startsWith("--") ? args[i + 1] : fallback;
 };
-const names = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["device", "port"].includes(args[i - 1].slice(2))));
+const names = args.filter((a, i) => !a.startsWith("--") && !(i > 0 && ["device", "port", "host"].includes(args[i - 1].slice(2))));
 
 // LUAU + VIDE -------------------------
 
@@ -95,6 +95,7 @@ function collect_modules(dir, instance_path, out = []) {
 // roblox font families -> open font files with the same (or a close) design, from @fontsource on npm.
 // fetched once into sim/.cache/fonts. without them the viewer falls back to system fonts
 const FONT_FILES = {
+	BuilderSans: ["inter", "Builder Sans"],
 	GothamSSm: ["montserrat", "Montserrat"],
 	Montserrat: ["montserrat", "Montserrat"],
 	FredokaOne: ["fredoka", "Fredoka"],
@@ -258,7 +259,9 @@ async function shoot(builds) {
 		fail("--shot needs playwright: npm i -D playwright && npx playwright install chromium");
 	}
 	const devices = option("device", "phone,desktop").split(",");
-	const browser = await playwright.chromium.launch();
+	const browser = await playwright.chromium.launch({
+		executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined,
+	});
 	const page = await browser.newPage({ deviceScaleFactor: 1 });
 	let problems = 0;
 	for (const build of builds) {
@@ -274,7 +277,8 @@ async function shoot(builds) {
 				const file = path.join(OUT, `${build.name}.${label}.${device}.png`);
 				await page.locator("#screen").screenshot({ path: file });
 				const checks = await page.evaluate(() => window.sim.checks);
-				problems += checks.length;
+				const fails = checks.filter((c) => c.level === "fail").length;
+				problems += flag("strict-warns") ? checks.length : fails;
 				console.log(`[shot] ${path.relative(process.cwd(), file)}${checks.length ? `  ${checks.length} check(s):` : "  checks ok"}`);
 				for (const c of checks) console.log(`    ${c.level.padEnd(4)} ${c.rule}: ${c.path} - ${c.message}`);
 			}
@@ -288,6 +292,7 @@ async function shoot(builds) {
 
 function serve() {
 	const port = Number(option("port", 5173));
+	const host = option("host", "127.0.0.1");
 	const clients = new Set();
 	let builds = build_all();
 	let timer;
@@ -310,8 +315,14 @@ function serve() {
 			req.on("close", () => clients.delete(res));
 			return;
 		}
-		const name = url.pathname.slice(1) || builds[0]?.name;
-		const file = path.join(OUT, `${name}.html`);
+		let name = builds[0]?.name;
+		try {
+			const raw = decodeURIComponent(url.pathname.slice(1));
+			if (raw) name = path.basename(raw);
+		} catch {
+			name = "";
+		}
+		const file = name ? path.join(OUT, `${name}.html`) : "";
 		if (!name || !fs.existsSync(file)) {
 			res.writeHead(404, { "content-type": "text/html" });
 			res.end(builds.map((b) => `<a href="/${b.name}">${b.name}</a>`).join("<br>"));
@@ -319,7 +330,7 @@ function serve() {
 		}
 		res.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
 		res.end(fs.readFileSync(file, "utf8").replace("</body>", `<script>new EventSource("/events").onmessage = () => location.reload()</script></body>`));
-	}).listen(port, () => console.log(`[sim] serving on http://localhost:${port}/ (rebuilds on save)`));
+	}).listen(port, host, () => console.log(`[sim] serving on http://${host}:${port}/ (rebuilds on save)`));
 }
 
 // MAIN -------------------------

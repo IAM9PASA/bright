@@ -419,6 +419,8 @@ local zero_udim2 = UDim2.new()
 -- read before anything is set, so typeof(instance[prop]) works for vide's aggregate and event checks
 local property_defaults = {
 	Size = UDim2.fromOffset(100, 100), Position = zero_udim2, AnchorPoint = Vector2.zero, Rotation = 0,
+	AbsoluteSize = Vector2.zero, AbsolutePosition = Vector2.zero, AbsoluteRotation = 0,
+	AbsoluteCanvasSize = Vector2.zero, AbsoluteWindowSize = Vector2.zero,
 	BackgroundColor3 = Color3.fromRGB(163, 162, 165), BackgroundTransparency = 0,
 	BorderColor3 = Color3.fromRGB(27, 42, 53), BorderSizePixel = 1,
 	Visible = true, ZIndex = 1, LayoutOrder = 0, ClipsDescendants = false, Active = false, Interactable = true,
@@ -675,6 +677,8 @@ methods.FindService = methods.GetService
 local service_methods = {}
 local base_index = instance_meta.__index
 instance_meta.__index = function(self, key)
+	local prop_val = get(self).props[key]
+	if prop_val ~= nil then return prop_val end
 	local extra = service_methods[get(self).class]
 	if extra and extra[key] ~= nil then
 		local value = extra[key]
@@ -690,18 +694,109 @@ local game = Instance.new("DataModel")
 get(game).props.Name = "Game"
 env.game = game
 
+local realtime_tweens_enabled = false
+local active_tweens = {}
+
+local function ease_value(style, direction, t: number): number
+	local s = if typeof(style) == "EnumItem" then style.Name else tostring(style or "Quad")
+	local d = if typeof(direction) == "EnumItem" then direction.Name else tostring(direction or "Out")
+	local function curve(u: number): number
+		if s == "Linear" then return u
+		elseif s == "Sine" then return 1 - math.cos(u * math.pi / 2)
+		elseif s == "Quart" then return u * u * u * u
+		elseif s == "Back" then
+			local c = 1.70158
+			return (c + 1) * u * u * u - c * u * u
+		end
+		return u * u -- Quad default
+	end
+	if d == "In" then return curve(t) end
+	if d == "InOut" then
+		if t < 0.5 then return curve(t * 2) * 0.5 end
+		return 1 - curve((1 - t) * 2) * 0.5
+	end
+	return 1 - curve(1 - t)
+end
+
+local function remove_active_tween(tween)
+	local idx = table.find(active_tweens, tween)
+	if idx then table.remove(active_tweens, idx) end
+end
+
+local function step_tweens(dt: number)
+	if #active_tweens == 0 then return end
+	for _, tween in table.clone(active_tweens) do
+		if tween.PlaybackState ~= Enum.PlaybackState.Playing then
+			remove_active_tween(tween)
+			continue
+		end
+		tween._elapsed += dt
+		local raw_t = math.clamp(tween._elapsed / tween._duration, 0, 1)
+		local alpha = ease_value(tween.TweenInfo.EasingStyle, tween.TweenInfo.EasingDirection, raw_t)
+		for property, goal in tween._goals do
+			local start = tween._start[property]
+			if type(start) == "number" and type(goal) == "number" then
+				tween._target[property] = lerp(start, goal, alpha)
+			elseif raw_t >= 1 then
+				tween._target[property] = goal
+			elseif start ~= nil and (type(start) == "userdata" or type(start) == "table") then
+				local ok, val = pcall(function() return start:Lerp(goal, alpha) end)
+				tween._target[property] = if ok then val else goal
+			else
+				tween._target[property] = goal
+			end
+		end
+		if raw_t >= 1 then
+			remove_active_tween(tween)
+			tween.PlaybackState = Enum.PlaybackState.Completed
+			tween.Completed:Fire(Enum.PlaybackState.Completed)
+		end
+	end
+end
+
 local Tween_meta = make_type("Instance", {})
 Tween_meta.__index = Tween_meta
 function Tween_meta.Play(self)
-	-- the sim is a snapshot, so tweens land on their goal right away
-	for property, value in self._goals do
-		self._target[property] = value
+	if not realtime_tweens_enabled then
+		-- the sim is a snapshot, so tweens land on their goal right away by default
+		for property, value in self._goals do
+			self._target[property] = value
+		end
+		self.PlaybackState = Enum.PlaybackState.Completed
+		self.Completed:Fire(Enum.PlaybackState.Completed)
+		return
 	end
-	self.PlaybackState = Enum.PlaybackState.Completed
-	self.Completed:Fire(Enum.PlaybackState.Completed)
+	-- override any in-flight tween on the same target + property
+	for _, other in table.clone(active_tweens) do
+		if other ~= self and other._target == self._target then
+			for property in self._goals do
+				other._goals[property] = nil
+				other._start[property] = nil
+			end
+			if next(other._goals) == nil then
+				other:Cancel()
+			end
+		end
+	end
+	self._start = {}
+	self._elapsed = 0
+	self._duration = math.max(self.TweenInfo.Time, 1e-6)
+	for property in self._goals do
+		self._start[property] = self._target[property]
+	end
+	self.PlaybackState = Enum.PlaybackState.Playing
+	if not table.find(active_tweens, self) then
+		table.insert(active_tweens, self)
+	end
 end
-function Tween_meta.Cancel(self) self.PlaybackState = Enum.PlaybackState.Cancelled end
-function Tween_meta.Pause(self) self.PlaybackState = Enum.PlaybackState.Paused end
+function Tween_meta.Cancel(self)
+	remove_active_tween(self)
+	self.PlaybackState = Enum.PlaybackState.Cancelled
+end
+function Tween_meta.Pause(self)
+	remove_active_tween(self)
+	self.PlaybackState = Enum.PlaybackState.Paused
+end
 function Tween_meta.Destroy() end
 
 service_methods.TweenService = {
@@ -759,13 +854,14 @@ local camera = Instance.new("Camera")
 camera.Name = "Camera"
 camera.ViewportSize = Vector2.new(SIM.viewport[1], SIM.viewport[2])
 camera.Parent = workspace
-service_methods.Workspace = { CurrentCamera = camera }
+workspace.CurrentCamera = camera
 
 -- the device this run pretends to be (run.mjs runs every example once per device)
-service_methods.UserInputService.TouchEnabled = SIM.touch == true
-service_methods.UserInputService.MouseEnabled = not SIM.touch and not SIM.gamepad
-service_methods.UserInputService.KeyboardEnabled = not SIM.touch and not SIM.gamepad
-service_methods.UserInputService.GamepadEnabled = SIM.gamepad == true
+local user_input = game:GetService("UserInputService")
+user_input.TouchEnabled = SIM.touch == true
+user_input.MouseEnabled = not SIM.touch and not SIM.gamepad
+user_input.KeyboardEnabled = not SIM.touch and not SIM.gamepad
+user_input.GamepadEnabled = SIM.gamepad == true
 
 game:GetService("ReplicatedStorage")
 game:GetService("StarterGui")
@@ -894,11 +990,20 @@ local function encode_instance(node): string
 			if encoded then table.insert(props, `{json_string(key)}:{encoded}`) end
 		end
 	end
+	local attrs = {}
+	local attr_keys = {}
+	for key in data.attributes do table.insert(attr_keys, key) end
+	table.sort(attr_keys)
+	for _, key in attr_keys do
+		local encoded = encode_value(data.attributes[key])
+		if encoded then table.insert(attrs, `{json_string(key)}:{encoded}`) end
+	end
+	local attr_json = if #attrs > 0 then `,"a":\{{table.concat(attrs, ",")}\}` else ""
 	local children = {}
 	for _, child in data.children do
 		table.insert(children, encode_instance(child))
 	end
-	return `\{"c":{json_string(data.class)},"n":{json_string(node.Name)},"p":\{{table.concat(props, ",")}\},"k":[{table.concat(children, ",")}]\}`
+	return `\{"c":{json_string(data.class)},"n":{json_string(node.Name)},"p":\{{table.concat(props, ",")}\},"k":[{table.concat(children, ",")}]` .. attr_json .. `\}`
 end
 
 -- SIM API -------------------------
@@ -907,6 +1012,11 @@ local scenes = {}
 local assets = {}
 
 local sim = {}
+
+-- opt-in time-stepped tweens (default false keeps instant snapshot semantics)
+function sim.realtime_tweens(enabled: boolean)
+	realtime_tweens_enabled = enabled == true
+end
 
 -- a ScreenGui in PlayerGui, like a LocalScript would make
 function sim.screen(name: string?, props: { [string]: any }?)
@@ -958,6 +1068,7 @@ function sim.step(seconds: number?)
 		remaining -= dt
 		clock += dt
 		flush_deferred()
+		step_tweens(dt)
 		for i = #delayed, 1, -1 do
 			local entry = delayed[i]
 			if entry[1] <= clock then
@@ -1005,9 +1116,9 @@ end
 
 -- pretend to be a phone for UserInputService checks
 function sim.touch(enabled: boolean)
-	service_methods.UserInputService.TouchEnabled = enabled
-	service_methods.UserInputService.MouseEnabled = not enabled
-	service_methods.UserInputService.KeyboardEnabled = not enabled
+	user_input.TouchEnabled = enabled
+	user_input.MouseEnabled = not enabled
+	user_input.KeyboardEnabled = not enabled
 end
 
 -- ENV -------------------------

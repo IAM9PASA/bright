@@ -16,8 +16,11 @@ end
 
 function style.extend(base, overrides)
 	local out = copy(base)
+	if not overrides then return out end
 	for key, value in overrides do
-		if type(value) == "table" and type(out[key]) == "table" and not is_list(value) then
+		if value == false and type(out[key]) ~= "boolean" then
+			out[key] = nil
+		elseif type(value) == "table" and type(out[key]) == "table" and not is_list(value) and not is_list(out[key]) and next(value) ~= nil then
 			out[key] = style.extend(out[key], value)
 		else
 			out[key] = copy(value)

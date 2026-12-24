@@ -20,7 +20,7 @@ local bright = require(ReplicatedStorage.Packages.bright)   -- default style (sr
 local ui = bright.with(bright.styles.glass)                  -- or any style, several can live side by side
 ```
 
-Make your own style from any of them. Only list what changes:
+Make your own style from any of them. Only list what changes (use `false` to clear optional non-boolean fields such as `glow = false` or `gradient = false`):
 
 ```lua
 local candy_night = bright.extend(bright.styles.brainrot, {
@@ -43,7 +43,7 @@ Style settings (see `src/styles/brainrot.luau` for every key):
 ```toml
 # wally.toml
 [dependencies]
-bright = "iam9pasa/bright@0.1.0"
+bright = "iam9pasa/bright@0.2.0"
 ```
 
 ```lua
@@ -74,14 +74,14 @@ ui.counter { value = cash, style = "cash" }           -- 1,450 rolls to 1,390
 ui.button { text = "$95K", locked = function() return cash() < 95000 end }   -- grey, shakes on click
 ```
 
-- `disabled`: the action doesn't apply right now (maxed, already claimed). Grey and no input.
-- `locked`: the player can't do it yet (can't afford, needs a level). Grey, but a click shakes the button instead of running `Activated`.
+- `disabled`: the action doesn't apply right now (maxed, already claimed). Grey with a dark veil (`theme.disabled.veil`), no hover grow and no input.
+- `locked`: the player can't do it yet (can't afford, needs a level). Grey with no hover grow, but a click shakes the button instead of running `Activated`.
 
 Full API: header comment of `src/init.luau`.
 
 ## Publishing
 
-bright is not on the Wally index yet, so `iam9pasa/bright@0.1.0` only resolves after the owner publishes it:
+bright is not on the Wally index yet, so `iam9pasa/bright@0.2.0` only resolves after the owner publishes it:
 
 ```sh
 wally login                 # once, with the GitHub account that owns iam9pasa
@@ -92,12 +92,12 @@ wally publish
 Until then, add it as a git submodule or copy `src/` into your project as `Packages/bright` next to vide. The pieces:
 - **Windows:** `window`, `header`, `card`, `panel`.
 - **Text:** `text` (styles `cash`, `legendary`, `epic`, `rare`, `common`, `gems`, `item`, `rainbow`), `title` (white over dark drop edge).
-- **Controls:** `button` (`palette`, `disabled` and `locked` can be vide sources), `close_button`, `icon_button`, `tab`, `input`, `toggle`, `hud_button`, `hit`.
+- **Controls:** `button` (`palette`, `disabled`, `locked` and `image` can be vide sources; `image` + `text` render together), `close_button`, `icon_button`, `tab`, `input`, `toggle` (`on`, `disabled`, `changed`, spring slide and full-track click), `slider` (`value`, `min`, `max`, `step`, `palette`, `disabled`, `changed`), `hud_button`, `hit`.
 - **Content:** `item_card`, `counter`, `sunburst`, `studs`, `progress`, `icon`, `hex`, `hex_stack`, `hex_grid { radius, cell }`.
 - **Layout:** `row`, `column`, `scroll_grid { columns }`, `scroll_list` (gaps stay the same share of the width at any item count), `hud_column`, `padding`, `pad`, `square`, `ratio`.
 - **Motion:** `presence { open }` (spring open / close), `motion.loop`, `bob`, `spin`, `pause`, `tween`, `pop`, `shake`.
 - **Screen:** `device()`, `adaptive()`, `lint(root)`.
-- **Types:** `WindowProps`, `ButtonProps`, `TextProps` and friends, for autocomplete and typo checks.
+- **Types:** `WindowProps`, `ButtonProps`, `TextProps`, `ToggleProps`, `SliderProps`, `HeaderProps`, `CardProps`, `ProgressProps`, and more for autocomplete and typo checks.
 
 Asset ids for the stud texture, sunburst and icons live in `theme.asset`. Replace them with your own game's ids.
 
@@ -109,13 +109,13 @@ Each example runs once per device (phones, tablet, desktop, console), so code th
 ```sh
 rokit install                        # gets luau (rokit.toml)
 node sim/run.mjs                     # every example -> sim/out/<name>.html, open it in a browser
-node sim/run.mjs gallery --serve     # http://localhost:5173, rebuilds + reloads when you save
+node sim/run.mjs gallery --serve     # http://127.0.0.1:5173, rebuilds + reloads when you save
 node sim/run.mjs --shot              # pngs per device + design checks in the terminal (needs playwright)
-node sim/run.mjs --strict            # headless: exit 1 on any crash or sizing-rule fail (what CI runs)
+node sim/run.mjs --strict            # headless: exit 1 on any crash or sizing-rule fail (add --strict-warns with --shot for warnings too)
 node sim/run.mjs --tests --strict    # sim/tests: lint fixtures and behaviour asserts
 ```
 
-CI (`.github/workflows/check.yml`) runs the two headless commands on every push and PR. You never need to open the viewer.
+CI (`.github/workflows/check.yml`) runs the headless examples, tests, and desktop browser design checks on every push and PR. You never need to open the viewer.
 
 Examples live in `sim/examples/`, one per style:
 

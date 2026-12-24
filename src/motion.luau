@@ -29,6 +29,7 @@ local SHAKE_ANGLES = { 9, -8, 6, -4, 2, 0 }
 local SHAKE_STEP = 0.035
 
 local loops = {} -- entry -> true. entry = { instance, step, screen, held }
+local shaking = setmetatable({}, { __mode = "k" })
 local paused_screens = setmetatable({}, { __mode = "k" })
 local held_roots = setmetatable({}, { __mode = "k" }) -- frames paused with motion.pause
 local connection: RBXScriptConnection? = nil
@@ -98,12 +99,17 @@ function motion.bob(amp: number, speed: number?, phase: number?, sway: number?)
 	return motion.loop(function(_, time, instance: any)
 		local start = rest[instance]
 		if not start then
-			start = { position = instance.Position, rotation = instance.Rotation }
+			local rest_rot = instance:GetAttribute(REST_ATTRIBUTE)
+			if rest_rot == nil then
+				rest_rot = instance.Rotation
+				instance:SetAttribute(REST_ATTRIBUTE, rest_rot)
+			end
+			start = { position = instance.Position, rotation = rest_rot }
 			rest[instance] = start
 		end
 		local wave = math.sin(time * rate + offset)
 		instance.Position = start.position + UDim2.fromScale(0, amp * wave)
-		if sway then
+		if sway and not shaking[instance] then
 			instance.Rotation = start.rotation + sway * math.sin(time * rate * 0.5 + offset)
 		end
 	end)
@@ -165,15 +171,29 @@ function motion.shake(instance: GuiObject)
 	end
 	local token = (instance:GetAttribute(SHAKE_ATTRIBUTE) or 0) + 1
 	instance:SetAttribute(SHAKE_ATTRIBUTE, token)
+	shaking[instance] = token
+
+	local destroyed = false
+	local conn = instance.Destroying:Once(function()
+		destroyed = true
+	end)
 
 	task.spawn(function()
 		for _, angle in SHAKE_ANGLES do
-			if instance:GetAttribute(SHAKE_ATTRIBUTE) ~= token then return end
+			if destroyed or instance:GetAttribute(SHAKE_ATTRIBUTE) ~= token then
+				conn:Disconnect()
+				if shaking[instance] == token then shaking[instance] = nil end
+				return
+			end
 			motion.tween(instance, SHAKE_STEP, { Rotation = rest + angle }, Enum.EasingStyle.Sine)
 			task.wait(SHAKE_STEP)
 		end
-		if instance:GetAttribute(SHAKE_ATTRIBUTE) == token then
+		conn:Disconnect()
+		if not destroyed and instance:GetAttribute(SHAKE_ATTRIBUTE) == token then
+			shaking[instance] = nil
 			instance.Rotation = rest
+		elseif shaking[instance] == token then
+			shaking[instance] = nil
 		end
 	end)
 end
