@@ -1450,10 +1450,14 @@ local function build(theme)
 			Size = UDim2.fromScale(BLEED, BLEED),
 		}
 
+		-- the presence can be destroyed (ResetOnSpawn gui) while its vide root lives on: stop moving
+		-- content once it is gone, its Parent is locked then
+		local destroyed = false
+		content.Destroying:Once(function() destroyed = true end)
 		vide.effect(function()
 			local settled = open() and math.abs(progress() - 1) < 0.003
 			local home = if settled or not fade then still else canvas
-			if content.Parent ~= home then content.Parent = home end
+			if not destroyed and content.Parent ~= home then content.Parent = home end
 		end)
 
 		defaults(props, {
