@@ -47,6 +47,19 @@ open(true)
 sim.step(0.5)
 assert(inner.Rotation ~= inner_held, "loops resume when the presence opens")
 
+-- a presence destroyed while its root lives on (ResetOnSpawn gui) must not touch its locked Parent
+local doomed_open = vide.source(true)
+local doomed
+local destroy_doomed = vide.mount(function()
+	doomed = ui.presence { Name = "Doomed", open = doomed_open, Size = UDim2.fromScale(0.2, 0.2) }
+	return doomed
+end, screen)
+sim.step(1)
+doomed:Destroy()
+doomed_open(false)
+sim.step(1)
+destroy_doomed()
+
 -- spam shake: always back to the resting rotation
 local button = ui.button { Name = "Shaky", text = "No", Parent = screen, Rotation = 5 }
 for _ = 1, 6 do

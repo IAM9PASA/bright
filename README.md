@@ -43,7 +43,7 @@ Style settings (see `src/styles/brainrot.luau` for every key):
 ```toml
 # wally.toml
 [dependencies]
-bright = "iam9pasa/bright@0.2.0"
+bright = "iam9pasa/bright@0.2.1"
 ```
 
 ```lua
@@ -81,7 +81,7 @@ Full API: header comment of `src/init.luau`.
 
 ## Publishing
 
-bright is not on the Wally index yet, so `iam9pasa/bright@0.2.0` only resolves after the owner publishes it:
+bright is not on the Wally index yet, so `iam9pasa/bright@0.2.1` only resolves after the owner publishes it:
 
 ```sh
 wally login                 # once, with the GitHub account that owns iam9pasa
